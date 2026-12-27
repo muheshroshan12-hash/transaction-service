@@ -1,0 +1,40 @@
+name: Deploy to local Kubernetes
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Run tests
+        run: ./mvnw --batch-mode verify
+
+      - name: Build local image
+        env:
+          IMAGE: transaction-service:${{ github.sha }}
+        run: docker build --tag "$IMAGE" .
+
+      - name: Deploy to Docker Desktop Kubernetes
+        env:
+          IMAGE: transaction-service:${{ github.sha }}
+        run: |
+          if [ "$(kubectl config current-context)" != "docker-desktop" ]; then
+            echo "::error::The active Kubernetes context must be docker-desktop."
+            exit 1
+          fi
+          kubectl set image deployment/transaction-service transaction-service="$IMAGE" -n customer-transaction
+          kubectl rollout status deployment/transaction-service -n customer-transaction --timeout=180s
